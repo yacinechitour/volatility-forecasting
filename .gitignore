@@ -1,0 +1,12 @@
+# Données Kaggle : jamais sur Git
+/data/
+
+# Secrets
+.env
+kaggle.json
+access_token*
+
+# Python
+.venv/
+__pycache__/
+.pytest_cache/

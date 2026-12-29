@@ -1,0 +1,22 @@
+VÉRIFICATION DES DONNÉES
+Actions disponibles : 112
+Actions choisies : [3, 14, 15, 18, 31, 34, 38, 93, 98, 107]
+Identiques au tirage avec la graine 42 : oui
+
+action | lignes du carnet | time_id | secondes sans mise à jour
+     3 |          1269461 |    3830 | 44.8%
+    14 |          2102975 |    3830 | 8.5%
+    15 |          1633740 |    3830 | 28.9%
+    18 |           787399 |    3830 | 65.7%
+    31 |          1834156 |    3830 | 20.2%
+    34 |          1662840 |    3830 | 27.6%
+    38 |          1076303 |    3815 | 53.0%
+    93 |          1757508 |    3830 | 23.5%
+    98 |           905795 |    3830 | 60.6%
+   107 |          1332512 |    3830 | 42.0%
+
+Lignes de cible : 38285
+time_id différents : 3830, dont 3815 communs à toutes les actions
+
+ANOMALIES
+Aucune anomalie

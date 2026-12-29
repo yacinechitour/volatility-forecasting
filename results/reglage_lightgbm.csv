@@ -1,0 +1,5 @@
+num_leaves,nombre_arbres,rmspe_validation
+4,314,0.2890
+8,282,0.2842
+16,258,0.2898
+32,50,0.2931

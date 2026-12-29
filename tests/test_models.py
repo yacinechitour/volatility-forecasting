@@ -7,7 +7,7 @@ from sklearn.linear_model import LinearRegression
 
 from src.evaluate import rmspe
 from src.features import FEATURE_COLUMNS, make_features
-from src.models import apply_floor, fit_linear, predict_naive
+from src.models import apply_floor, fit_lightgbm, fit_linear, predict_naive
 
 
 def make_book():
@@ -131,3 +131,38 @@ def test_floor_raises_only_too_small_predictions():
     train = pd.DataFrame({"target": [0.003, 0.001, 0.002]})
     result = apply_floor([-0.5, 0.0, 0.001, 0.004], train)
     assert list(result) == pytest.approx([0.001, 0.001, 0.001, 0.004])
+
+
+# --- LightGBM ---
+
+def make_step_data(seed, n=600):
+    """La cible saute de 0.002 à 0.006 selon vol_600 : une droite ne peut pas la suivre."""
+    rng = np.random.default_rng(seed)
+    data = pd.DataFrame(rng.uniform(0.001, 0.01, size=(n, 4)), columns=FEATURE_COLUMNS)
+    data["target"] = np.where(data["vol_600"] > 0.005, 0.006, 0.002)
+    return data
+
+
+def test_lightgbm_learns_a_step_better_than_a_line():
+    train, val = make_step_data(seed=0), make_step_data(seed=1)
+    lightgbm = fit_lightgbm(train, val, num_leaves=7, seed=42)
+    lightgbm_rmspe = rmspe(val["target"], lightgbm.predict(val[FEATURE_COLUMNS]))
+    linear_rmspe = rmspe(val["target"], fit_linear(train).predict(val[FEATURE_COLUMNS]))
+    assert lightgbm_rmspe < 0.1 < linear_rmspe
+
+
+def test_lightgbm_same_seed_gives_same_predictions():
+    train, val = make_step_data(seed=0), make_step_data(seed=1)
+    first = fit_lightgbm(train, val, num_leaves=7, seed=42).predict(val[FEATURE_COLUMNS])
+    second = fit_lightgbm(train, val, num_leaves=7, seed=42).predict(val[FEATURE_COLUMNS])
+    assert list(first) == list(second)
+
+
+def test_lightgbm_stops_before_the_maximum_number_of_trees():
+    # Cible sans lien avec les variables : ajouter des arbres n'aide pas la validation.
+    rng = np.random.default_rng(0)
+    train, val = make_step_data(seed=0), make_step_data(seed=1)
+    train["target"] = rng.uniform(0.002, 0.006, size=len(train))
+    val["target"] = rng.uniform(0.002, 0.006, size=len(val))
+    model = fit_lightgbm(train, val, num_leaves=7, seed=42)
+    assert model.best_iteration_ < 100

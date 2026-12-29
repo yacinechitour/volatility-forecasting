@@ -9,8 +9,8 @@ import numpy as np
 from src.evaluate import rmspe
 
 # Une couleur fixe par modèle, la même dans tous les graphiques.
-COLORS = {"naif": "#257de0", "regression_lineaire": "#f47230"}
-LABELS = {"naif": "Naïf", "regression_lineaire": "Régression linéaire"}
+COLORS = {"naif": "#257de0", "regression_lineaire": "#f47230", "lightgbm": "#00b894"}
+LABELS = {"naif": "Naïf", "regression_lineaire": "Régression linéaire", "lightgbm": "LightGBM"}
 GREY = "#c9c9c9"
 TEXT = "#666666"
 
@@ -46,7 +46,7 @@ def plot_rmspe_by_stock(predictions):
 def plot_error_distribution(predictions):
     """Répartition des erreurs relatives : à gauche de 0, la prévision est trop basse."""
     fig, axes = plt.subplots(
-        len(COLORS), 1, figsize=(9, 5.5), sharex=True, sharey=True, layout="constrained"
+        len(COLORS), 1, figsize=(9, 2.7 * len(COLORS)), sharex=True, sharey=True, layout="constrained"
     )
     bins = np.arange(-1, 2.01, 0.1)
 
@@ -72,7 +72,7 @@ def plot_error_distribution(predictions):
 def plot_predicted_vs_true(predictions, highlighted_stock):
     """Prévision contre vraie valeur, avec une action mise en couleur."""
     fig, axes = plt.subplots(
-        1, len(COLORS), figsize=(9, 4.8), sharex=True, sharey=True, layout="constrained"
+        1, len(COLORS), figsize=(4 * len(COLORS), 4.8), sharex=True, sharey=True, layout="constrained"
     )
     is_highlighted = predictions["stock_id"] == highlighted_stock
     others, stock = predictions[~is_highlighted], predictions[is_highlighted]

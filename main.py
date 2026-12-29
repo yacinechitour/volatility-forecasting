@@ -7,8 +7,25 @@ import pandas as pd
 from src.data import check_data, load_config
 from src.evaluate import rmspe
 from src.features import FEATURE_COLUMNS, build_dataset
-from src.models import apply_floor, fit_linear, predict_naive
+from src.models import apply_floor, fit_lightgbm, fit_linear, predict_naive
 from src.split import split_time_ids
+
+
+def tune_lightgbm(train, val, config):
+    """Essaie chaque num_leaves de la config et garde le meilleur sur la validation."""
+    trials = []
+    for num_leaves in config["lightgbm_num_leaves"]:
+        model = fit_lightgbm(train, val, num_leaves, config["seed"])
+        pred = apply_floor(model.predict(val[FEATURE_COLUMNS]), train)
+        trials.append({
+            "num_leaves": num_leaves,
+            "nombre_arbres": model.best_iteration_,
+            "rmspe_validation": rmspe(val["target"], pred),
+            "model": model,
+        })
+    trials = pd.DataFrame(trials)
+    best_model = trials.loc[trials["rmspe_validation"].idxmin(), "model"]
+    return best_model, trials.drop(columns="model")
 
 
 def main():
@@ -30,10 +47,16 @@ def main():
     val = data[data["time_id"].isin(val_ids)]
     print(f"Lignes : {len(train)} train, {len(val)} validation")
 
-    # 3. Prévoir et mesurer l'erreur sur la validation
+    # 3. Régler LightGBM sur la validation
+    lightgbm, trials = tune_lightgbm(train, val, config)
+    trials.to_csv(results_dir / "reglage_lightgbm.csv", index=False, float_format="%.4f")
+    print(trials.to_string(index=False, float_format="%.4f"), "\n")
+
+    # 4. Prévoir et mesurer l'erreur sur la validation
     predictions = {
         "naif": predict_naive(val),
         "regression_lineaire": fit_linear(train).predict(val[FEATURE_COLUMNS]),
+        "lightgbm": lightgbm.predict(val[FEATURE_COLUMNS]),
     }
     # Même plancher pour tous : une volatilité ne peut pas être négative
     predictions = {name: apply_floor(pred, train) for name, pred in predictions.items()}

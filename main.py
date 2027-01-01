@@ -5,11 +5,15 @@ from pathlib import Path
 import pandas as pd
 import torch
 
+from src.analysis import (
+    bootstrap_gap, measure_models, median_error, scores_by_level, scores_by_stock, share_too_low
+)
 from src.data import check_data, load_config
 from src.evaluate import rmspe
 from src.features import FEATURE_COLUMNS, build_dataset, build_sequences
 from src.lstm import fit_lstm, fit_scaler, predict_lstm, scale
 from src.models import apply_floor, fit_lightgbm, fit_linear, predict_naive
+from src.plots import plot_predicted_vs_true, plot_rmspe_by_stock
 from src.split import split_time_ids
 
 
@@ -31,92 +35,111 @@ def tune_lightgbm(train, val, config):
 
 
 def train_lstms(x_train, y_train, x_val, y_val, settings):
-    """Entraîne un LSTM par graine. Renvoie leurs prévisions et l'erreur à chaque époque."""
-    # Normalisation calculée sur le train uniquement, pour les variables et pour la cible
-    scaler = fit_scaler(x_train)
-    target_mean = y_train.mean()
-    x_train, x_val = scale(x_train, scaler), scale(x_val, scaler)
-
-    predictions, histories = {}, {}
+    """Entraîne un LSTM par graine, sur des séquences et des cibles déjà normalisées."""
+    lstms, histories = {}, {}
     for seed in settings["seeds"]:
-        model, histories[seed] = fit_lstm(
-            x_train, y_train / target_mean, x_val, y_val / target_mean, settings, seed
-        )
-        predictions[seed] = (predict_lstm(model, x_val) * target_mean).numpy()
+        lstms[seed], histories[seed] = fit_lstm(x_train, y_train, x_val, y_val, settings, seed)
         print(f"LSTM graine {seed} : entraînement terminé")
-    return predictions, histories
+    epochs = range(1, settings["epochs"] + 1)
+    return lstms, pd.DataFrame(histories, index=epochs).rename_axis("epoque")
+
+
+def save_table(table, path, index=False):
+    """Enregistre un tableau dans results/ et l'affiche."""
+    table.to_csv(path, index=index, float_format="%.4f")
+    print(f"\n{path}\n{table.to_string(index=index, float_format='%.4f')}")
 
 
 def main():
     config = load_config("configs/config.yaml")
-    results_dir = Path(config["results_dir"])
+    results_dir, processed_dir = Path(config["results_dir"]), Path(config["processed_dir"])
     results_dir.mkdir(exist_ok=True)
+    processed_dir.mkdir(exist_ok=True)
 
     # 1. Vérifier les données
     report = check_data(config)
     (results_dir / "data_check.txt").write_text(report, encoding="utf-8")
     print(report)
 
-    # 2. Calculer les variables, puis découper par time_id
+    # 2. Calculer les variables et les séquences, puis découper par time_id
     data = build_dataset(config["raw_dir"], config["stocks"])
-    train_ids, val_ids, _ = split_time_ids(
+    sequences = torch.from_numpy(build_sequences(config["raw_dir"], data))
+    train_ids, val_ids, test_ids = split_time_ids(
         data["time_id"], config["val_fraction"], config["test_fraction"], config["seed"]
-    )  # le test est mis de côté jusqu'à l'étape finale
-    train = data[data["time_id"].isin(train_ids)]
-    val = data[data["time_id"].isin(val_ids)]
+    )
+
+    def select(time_ids):
+        """Garde les lignes et les séquences de ces time_id."""
+        rows = data["time_id"].isin(time_ids).to_numpy()
+        return data[rows], sequences[torch.tensor(rows)]
+
+    train, x_train = select(train_ids)
+    val, x_val = select(val_ids)
     print(f"Lignes : {len(train)} train, {len(val)} validation")
 
-    # 3. Régler LightGBM sur la validation
+    # 3. Entraîner les modèles simples. LightGBM est réglé sur la validation.
+    linear = fit_linear(train)
     lightgbm, trials = tune_lightgbm(train, val, config)
-    trials.to_csv(results_dir / "reglage_lightgbm.csv", index=False, float_format="%.4f")
-    print(trials.to_string(index=False, float_format="%.4f"), "\n")
+    save_table(trials, results_dir / "reglage_lightgbm.csv")
 
-    # 4. Entraîner le LSTM, une fois par graine
-    sequences = torch.from_numpy(build_sequences(config["raw_dir"], data))
-    target = torch.tensor(data["target"].to_numpy(), dtype=torch.float32)
-    is_train = torch.tensor(data["time_id"].isin(train_ids).to_numpy())
-    is_val = torch.tensor(data["time_id"].isin(val_ids).to_numpy())
-    lstm_predictions, histories = train_lstms(
-        sequences[is_train], target[is_train], sequences[is_val], target[is_val], config["lstm"]
-    )
-    epochs = range(1, config["lstm"]["epochs"] + 1)
-    pd.DataFrame(histories, index=epochs).rename_axis("epoque").to_csv(
-        results_dir / "lstm_historique.csv", float_format="%.4f"
-    )
-    lstm_scores = pd.DataFrame([
-        {"graine": seed, "rmspe_validation": rmspe(val["target"], apply_floor(pred, train))}
-        for seed, pred in lstm_predictions.items()
-    ])
-    lstm_scores.to_csv(results_dir / "lstm_graines.csv", index=False, float_format="%.4f")
-    print(lstm_scores.to_string(index=False, float_format="%.4f"))
-    print(f"Écart-type entre graines : {lstm_scores['rmspe_validation'].std():.4f}\n")
+    # 4. Entraîner le LSTM. Normalisation calculée sur le train uniquement.
+    scaler = fit_scaler(x_train)
+    target_mean = train["target"].mean()
 
-    # 5. Prévoir et mesurer l'erreur sur la validation
-    predictions = {
-        "naif": predict_naive(val),
-        "regression_lineaire": fit_linear(train).predict(val[FEATURE_COLUMNS]),
-        "lightgbm": lightgbm.predict(val[FEATURE_COLUMNS]),
-        "lstm": lstm_predictions[config["lstm"]["seeds"][0]],  # première graine, pour les graphiques
-    }
-    # Même plancher pour tous : une volatilité ne peut pas être négative
-    predictions = {name: apply_floor(pred, train) for name, pred in predictions.items()}
+    def to_tensor(target):
+        return torch.tensor((target / target_mean).to_numpy(), dtype=torch.float32)
 
-    # Prévisions détaillées pour les graphiques. Elles contiennent la cible de Kaggle :
-    # elles vont donc dans data/, qui est ignoré par Git.
-    processed_dir = Path(config["processed_dir"])
-    processed_dir.mkdir(exist_ok=True)
-    val[["stock_id", "time_id", "target"]].assign(**predictions).to_csv(
-        processed_dir / "predictions_validation.csv", index=False
+    lstms, history = train_lstms(
+        scale(x_train, scaler), to_tensor(train["target"]),
+        scale(x_val, scaler), to_tensor(val["target"]), config["lstm"],
     )
+    history.to_csv(results_dir / "lstm_historique.csv", float_format="%.4f")
 
-    scores = pd.DataFrame(
-        [{"modele": name, "rmspe_validation": rmspe(val["target"], pred)}
-         for name, pred in predictions.items()]
+    def predict_all(rows, x):
+        """Prévisions de tous les modèles, avec le même plancher pour tous."""
+        predictions = {
+            "naif": predict_naive(rows),
+            "regression_lineaire": linear.predict(rows[FEATURE_COLUMNS]),
+            "lightgbm": lightgbm.predict(rows[FEATURE_COLUMNS]),
+        }
+        for seed, lstm in lstms.items():
+            predictions[f"lstm_{seed}"] = predict_lstm(lstm, scale(x, scaler)).numpy() * target_mean
+        predictions = {name: apply_floor(pred, train) for name, pred in predictions.items()}
+        return rows[["stock_id", "time_id", "target"]].assign(**predictions)
+
+    # 5. Évaluer. Tous les réglages sont figés : c'est le seul endroit où le test est utilisé.
+    val_predictions = predict_all(val, x_val)
+    test_predictions = predict_all(*select(test_ids))
+    # Ces tableaux contiennent la cible de Kaggle : ils vont dans data/, ignoré par Git.
+    val_predictions.to_csv(processed_dir / "predictions_validation.csv", index=False)
+    test_predictions.to_csv(processed_dir / "predictions_test.csv", index=False)
+
+    save_table(pd.DataFrame({
+        "rmspe_validation": measure_models(val_predictions),
+        "rmspe_test": measure_models(test_predictions),
+        "erreur_mediane_test": measure_models(test_predictions, median_error),
+        "part_trop_basse_test": measure_models(test_predictions, share_too_low),
+    }).rename_axis("modele"), results_dir / "scores.csv", index=True)
+
+    save_table(pd.DataFrame([{
+        "graine": seed,
+        "rmspe_validation": rmspe(val["target"], val_predictions[f"lstm_{seed}"]),
+        "rmspe_test": rmspe(test_predictions["target"], test_predictions[f"lstm_{seed}"]),
+    } for seed in lstms]), results_dir / "lstm_graines.csv")
+
+    # 6. Analyser les erreurs sur le test
+    save_table(scores_by_stock(test_predictions), results_dir / "erreurs_par_action.csv", index=True)
+    save_table(scores_by_level(test_predictions), results_dir / "erreurs_par_niveau.csv", index=True)
+    gaps = []
+    for reference in ["regression_lineaire", "lightgbm"]:
+        low, high = bootstrap_gap(test_predictions, reference, "lstm", config["seed"])
+        gaps.append({"compare_au_lstm": reference, "ecart_bas": low, "ecart_haut": high})
+    save_table(pd.DataFrame(gaps), results_dir / "ecarts_avec_lstm.csv")
+
+    plot_rmspe_by_stock(test_predictions).savefig(results_dir / "rmspe_par_action.png", dpi=150)
+    plot_predicted_vs_true(test_predictions, config["highlighted_stock"]).savefig(
+        results_dir / "prevision_et_realite.png", dpi=150
     )
-    # Le score du LSTM est la moyenne des graines, pas la meilleure graine
-    scores.loc[scores["modele"] == "lstm", "rmspe_validation"] = lstm_scores["rmspe_validation"].mean()
-    scores.to_csv(results_dir / "scores_validation.csv", index=False, float_format="%.4f")
-    print(scores.to_string(index=False, float_format="%.4f"))
 
 
 if __name__ == "__main__":

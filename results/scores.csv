@@ -1,0 +1,5 @@
+modele,rmspe_validation,rmspe_test,erreur_mediane_test,part_trop_basse_test
+naif,0.4560,0.3913,0.1792,0.4266
+regression_lineaire,0.3282,0.3040,0.1929,0.7119
+lightgbm,0.2842,0.2829,0.1728,0.6753
+lstm,0.2804,0.2844,0.1682,0.6487

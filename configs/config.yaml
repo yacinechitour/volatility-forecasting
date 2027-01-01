@@ -14,7 +14,10 @@ test_fraction: 0.15
 # LightGBM : tailles d'arbre essayées, la meilleure sur la validation est gardée.
 lightgbm_num_leaves: [4, 8, 16, 32]
 
-# LSTM : un entraînement complet par graine. La 1re graine sert pour les graphiques.
+# Graphiques : action mise en couleur, la plus difficile sur la validation.
+highlighted_stock: 31
+
+# LSTM : un entraînement complet par graine. Les graphiques montrent la graine 0.
 lstm:
   seeds: [0, 1, 2]
   hidden_size: 32

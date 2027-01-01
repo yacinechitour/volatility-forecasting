@@ -13,3 +13,11 @@ test_fraction: 0.15
 
 # LightGBM : tailles d'arbre essayées, la meilleure sur la validation est gardée.
 lightgbm_num_leaves: [4, 8, 16, 32]
+
+# LSTM : un entraînement complet par graine. La 1re graine sert pour les graphiques.
+lstm:
+  seeds: [0, 1, 2]
+  hidden_size: 32
+  epochs: 40
+  batch_size: 256
+  learning_rate: 0.001

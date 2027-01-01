@@ -18,6 +18,7 @@ def test_plots_return_a_figure():
         "naif": [0.003, 0.004, 0.005, 0.002],
         "regression_lineaire": [0.002, 0.003, 0.002, 0.002],
         "lightgbm": [0.002, 0.004, 0.002, 0.003],
+        "lstm": [0.002, 0.005, 0.002, 0.004],
     })
     assert isinstance(plot_rmspe_by_stock(predictions), plt.Figure)
     assert isinstance(plot_error_distribution(predictions), plt.Figure)

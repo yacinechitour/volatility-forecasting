@@ -9,8 +9,9 @@ import numpy as np
 from src.evaluate import rmspe
 
 # Une couleur fixe par modèle, la même dans tous les graphiques.
-COLORS = {"naif": "#257de0", "regression_lineaire": "#f47230", "lightgbm": "#00b894"}
-LABELS = {"naif": "Naïf", "regression_lineaire": "Régression linéaire", "lightgbm": "LightGBM"}
+COLORS = {"naif": "#257de0", "regression_lineaire": "#f47230", "lightgbm": "#00b894", "lstm": "#f2a600"}
+LABELS = {"naif": "Naïf", "regression_lineaire": "Régression linéaire", "lightgbm": "LightGBM",
+          "lstm": "LSTM"}
 GREY = "#c9c9c9"
 TEXT = "#666666"
 

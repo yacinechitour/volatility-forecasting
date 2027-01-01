@@ -2,3 +2,4 @@ modele,rmspe_validation
 naif,0.4560
 regression_lineaire,0.3282
 lightgbm,0.2842
+lstm,0.2804
